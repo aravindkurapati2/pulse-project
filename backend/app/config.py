@@ -43,7 +43,11 @@ def _resolve_database_path(raw_path):
 class Config:
     """Base configuration for the Pulse Flask backend."""
 
+    APP_ENV = os.getenv("FLASK_ENV", "development").strip().lower()
+    IS_PRODUCTION = APP_ENV == "production"
     DEBUG = _parse_bool(os.getenv("FLASK_DEBUG"), default=False)
+    EXPOSE_DEV_OTP = not IS_PRODUCTION
+
     HOST = os.getenv("HOST", "127.0.0.1")
     PORT = _parse_port(os.getenv("PORT"), default=5000)
 
@@ -54,3 +58,8 @@ class Config:
     DATABASE_PATH = _resolve_database_path(
         os.getenv("DATABASE_PATH", "instance/pulse.db")
     )
+
+    OTP_EXPIRY_MINUTES = 5
+    OTP_MAX_ATTEMPTS = 5
+    AUTH_TOKEN_TTL_HOURS = 168
+    SEED_CALLER_PHONE = "+910000000001"

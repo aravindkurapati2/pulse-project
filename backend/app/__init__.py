@@ -5,16 +5,24 @@ import sqlite3
 from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
 
+from app.auth import auth_bp
 from app.config import Config
 from app.database import check_db_health, init_app as init_database
 
 
-def create_app(config_class=Config):
+def create_app(config_class=Config, config_overrides=None):
     """Create and configure the Pulse Flask application instance."""
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object(config_class)
 
+    if config_overrides:
+        app.config.update(config_overrides)
+        if app.config.get("APP_ENV") == "production":
+            app.config["IS_PRODUCTION"] = True
+            app.config["EXPOSE_DEV_OTP"] = False
+
     init_database(app)
+    app.register_blueprint(auth_bp)
     _register_routes(app)
     _register_error_handlers(app)
 
