@@ -28,10 +28,12 @@ def close_db(exception=None):
 
 
 def init_db():
-    """Initialize SQLite tables, constraints, and seeded caller user."""
+    """Initialize SQLite tables, constraints, and seeded caller/listener rows."""
     db_path = Path(current_app.config["DATABASE_PATH"])
     db_path.parent.mkdir(parents=True, exist_ok=True)
     seed_phone = current_app.config.get("SEED_CALLER_PHONE", "+910000000001")
+    seed_listener_id = current_app.config.get("SEED_LISTENER_ID", "listener_asha")
+    seed_listener_name = current_app.config.get("SEED_LISTENER_NAME", "Asha")
 
     conn = sqlite3.connect(db_path)
     try:
@@ -88,6 +90,26 @@ def init_db():
                 FOREIGN KEY (wallet_id) REFERENCES wallets (id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS listeners (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS calls (
+                id TEXT PRIMARY KEY,
+                caller_id INTEGER NOT NULL,
+                listener_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('active', 'ended')),
+                started_at TEXT NOT NULL,
+                last_heartbeat_at TEXT NOT NULL,
+                ended_at TEXT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (caller_id) REFERENCES users (id) ON DELETE CASCADE,
+                FOREIGN KEY (listener_id) REFERENCES listeners (id) ON DELETE RESTRICT
+            );
+
             CREATE INDEX IF NOT EXISTS idx_otp_codes_user_id
                 ON otp_codes (user_id, id DESC);
 
@@ -96,6 +118,13 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_wallet_transactions_wallet_id_created
                 ON wallet_transactions (wallet_id, created_at DESC, id DESC);
+
+            CREATE INDEX IF NOT EXISTS idx_calls_caller_status
+                ON calls (caller_id, status);
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_calls_one_active_per_caller
+                ON calls (caller_id)
+                WHERE status = 'active';
             """
         )
         conn.execute(
@@ -108,6 +137,10 @@ def init_db():
             SELECT id, 0 FROM users WHERE phone = ?;
             """,
             (seed_phone,),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO listeners (id, name, is_active) VALUES (?, ?, 1);",
+            (seed_listener_id, seed_listener_name),
         )
         conn.commit()
     finally:

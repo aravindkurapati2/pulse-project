@@ -6,6 +6,7 @@ from flask import Flask, jsonify
 from werkzeug.exceptions import HTTPException
 
 from app.auth import auth_bp
+from app.calls import calls_bp
 from app.config import Config
 from app.database import check_db_health, init_app as init_database
 from app.wallet import wallet_bp
@@ -25,6 +26,7 @@ def create_app(config_class=Config, config_overrides=None):
     init_database(app)
     app.register_blueprint(auth_bp)
     app.register_blueprint(wallet_bp)
+    app.register_blueprint(calls_bp)
     _register_routes(app)
     _register_error_handlers(app)
 
