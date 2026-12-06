@@ -13,10 +13,10 @@ function RootNavigator() {
   useEffect(() => {
     if (isLoading) return;
 
-    const onHomeScreen = segments[0] === "home";
-    if (!isAuthenticated && onHomeScreen) {
+    const isProtectedRoute = segments[0] === "home" || segments[0] === "call";
+    if (!isAuthenticated && isProtectedRoute) {
       router.replace("/");
-    } else if (isAuthenticated && !onHomeScreen) {
+    } else if (isAuthenticated && !isProtectedRoute) {
       router.replace("/home");
     }
   }, [isLoading, isAuthenticated, segments, router]);
@@ -42,6 +42,10 @@ function RootNavigator() {
       <Stack.Screen
         name="home"
         options={{ title: "Pulse", headerBackVisible: false }}
+      />
+      <Stack.Screen
+        name="call"
+        options={{ title: "Active Call", headerBackVisible: false }}
       />
     </Stack>
   );
