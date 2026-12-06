@@ -32,8 +32,9 @@ def temp_db_path(tmp_path):
 
 @pytest.fixture()
 def clock(monkeypatch):
-    """Install a controllable clock for call start, heartbeat, and end routes."""
+    """Install a controllable clock for wallet top-up and call billing routes."""
     fake_clock = FakeClock()
+    monkeypatch.setattr("app.wallet.routes.utc_now", fake_clock.now)
     monkeypatch.setattr("app.calls.routes.utc_now", fake_clock.now)
     return fake_clock
 
