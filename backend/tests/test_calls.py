@@ -40,8 +40,8 @@ def client(app):
     return app.test_client()
 
 
-def _login_and_get_headers(client, phone=SEED_PHONE):
-    """Authenticate via Stage 3 OTP endpoints and return Bearer headers."""
+def _login_and_get_headers(client, phone=SEED_PHONE, topup_rupees=0):
+    """Authenticate via Stage 3 OTP endpoints, optionally top up, and return headers."""
     otp_resp = client.post("/auth/otp/request", json={"phone": phone})
     assert otp_resp.status_code == 200
     otp_code = otp_resp.get_json()["dev_otp"]
@@ -52,7 +52,17 @@ def _login_and_get_headers(client, phone=SEED_PHONE):
     )
     assert verify_resp.status_code == 200
     token = verify_resp.get_json()["token"]
-    return {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": f"Bearer {token}"}
+
+    if topup_rupees > 0:
+        topup_resp = client.post(
+            "/wallet/topups",
+            json={"amount": topup_rupees},
+            headers=headers,
+        )
+        assert topup_resp.status_code == 201
+
+    return headers
 
 
 def test_seeded_listener_asha_exists_without_duplicates_on_reinit(app, temp_db_path):
@@ -74,8 +84,8 @@ def test_seeded_listener_asha_exists_without_duplicates_on_reinit(app, temp_db_p
 
 
 def test_authenticated_caller_can_start_call_with_asha(client, temp_db_path):
-    """Authenticated caller can start an automatically accepted active call with Asha."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
+    """Authenticated caller with balance can start an active call with Asha."""
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
 
     resp = client.post("/calls", json={"listener_id": SEED_LISTENER_ID}, headers=headers)
     assert resp.status_code == 201
@@ -86,6 +96,8 @@ def test_authenticated_caller_can_start_call_with_asha(client, temp_db_path):
     assert body["listener"] == {"id": SEED_LISTENER_ID, "name": "Asha"}
     assert body["started_at"]
     assert body["last_heartbeat_at"] == body["started_at"]
+    assert body["billed_minutes"] == 1
+    assert body["balance_paise"] == 400
 
     conn = sqlite3.connect(temp_db_path)
     try:
@@ -117,14 +129,14 @@ def test_unauthenticated_caller_cannot_access_call_endpoints(client):
 )
 def test_invalid_listener_id_is_rejected(client, payload, expected_status):
     """Unknown or malformed listener IDs are rejected cleanly."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
     resp = client.post("/calls", json=payload, headers=headers)
     assert resp.status_code == expected_status
 
 
 def test_caller_cannot_start_second_active_call(client):
     """Caller cannot start a second call while an active call exists."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
 
     first_resp = client.post("/calls", json={"listener_id": SEED_LISTENER_ID}, headers=headers)
     assert first_resp.status_code == 201
@@ -140,15 +152,15 @@ def test_caller_cannot_start_second_active_call(client):
     assert third_resp.status_code == 201
 
 
-def test_heartbeat_works_for_active_call_without_charging_wallet(client, temp_db_path):
-    """Repeated heartbeats update last_heartbeat_at, return elapsed_seconds, and leave wallet unchanged."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
-    assert client.post("/wallet/topups", json={"amount": 10}, headers=headers).status_code == 201
+def test_heartbeat_works_within_first_minute_without_extra_charge(client, temp_db_path):
+    """Heartbeats within minute 1 update last_heartbeat_at without an extra charge."""
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=10)
 
     start_resp = client.post("/calls", json={"listener_id": SEED_LISTENER_ID}, headers=headers)
+    assert start_resp.status_code == 201
     call_id = start_resp.get_json()["call_id"]
 
-    # Backdate started_at by 12 seconds to verify server-calculated elapsed_seconds.
+    # Backdate started_at by 12 seconds (still within prepaid minute 1).
     earlier_iso = (utc_now() - timedelta(seconds=12)).isoformat()
     conn = sqlite3.connect(temp_db_path)
     try:
@@ -163,19 +175,21 @@ def test_heartbeat_works_for_active_call_without_charging_wallet(client, temp_db
     assert hb1_data["call_id"] == call_id
     assert hb1_data["status"] == "active"
     assert hb1_data["elapsed_seconds"] >= 12
+    assert hb1_data["billed_minutes"] == 1
 
     hb2 = client.post(f"/calls/{call_id}/heartbeat", headers=headers)
     assert hb2.status_code == 200
     assert hb2.get_json()["last_heartbeat_at"] >= hb1_data["last_heartbeat_at"]
+    assert hb2.get_json()["billed_minutes"] == 1
 
-    # Verify Stage 5 does not charge wallet money.
+    # Only minute 1 (₹1 = 100 paise) should be deducted; ₹9 (900 paise) remains.
     wallet_data = client.get("/wallet", headers=headers).get_json()
-    assert wallet_data["balance_paise"] == 1000
+    assert wallet_data["balance_paise"] == 900
 
 
 def test_heartbeat_for_ended_call_is_rejected(client):
     """Sending a heartbeat after a call has ended must be rejected."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
     call_id = client.post(
         "/calls", json={"listener_id": SEED_LISTENER_ID}, headers=headers
     ).get_json()["call_id"]
@@ -189,8 +203,8 @@ def test_heartbeat_for_ended_call_is_rejected(client):
 
 def test_caller_cannot_access_another_callers_call(client):
     """One caller cannot send heartbeats or end another caller's call."""
-    caller1_headers = _login_and_get_headers(client, SEED_PHONE)
-    caller2_headers = _login_and_get_headers(client, SECOND_PHONE)
+    caller1_headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
+    caller2_headers = _login_and_get_headers(client, SECOND_PHONE, topup_rupees=5)
 
     call_id = client.post(
         "/calls", json={"listener_id": SEED_LISTENER_ID}, headers=caller1_headers
@@ -202,7 +216,7 @@ def test_caller_cannot_access_another_callers_call(client):
 
 def test_caller_can_end_call_and_repeated_end_preserves_ended_at(client, temp_db_path):
     """Ending an active call sets ended_at; repeated end calls do not overwrite it."""
-    headers = _login_and_get_headers(client, SEED_PHONE)
+    headers = _login_and_get_headers(client, SEED_PHONE, topup_rupees=5)
     call_id = client.post(
         "/calls", json={"listener_id": SEED_LISTENER_ID}, headers=headers
     ).get_json()["call_id"]

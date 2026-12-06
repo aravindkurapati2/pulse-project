@@ -65,4 +65,5 @@ class Config:
     SEED_CALLER_PHONE = "+910000000001"
     SEED_LISTENER_ID = "listener_asha"
     SEED_LISTENER_NAME = "Asha"
+    CALL_RATE_PAISE_PER_MINUTE = 100  # Rs. 1.00 per started minute
     MAX_TOPUP_PAISE = 10_000_000  # Rs. 1,00,000.00 per mock top-up

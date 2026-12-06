@@ -110,6 +110,20 @@ def init_db():
                 FOREIGN KEY (listener_id) REFERENCES listeners (id) ON DELETE RESTRICT
             );
 
+            CREATE TABLE IF NOT EXISTS call_charges (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                call_id TEXT NOT NULL,
+                wallet_id INTEGER NOT NULL,
+                wallet_transaction_id INTEGER NOT NULL UNIQUE,
+                billable_minute INTEGER NOT NULL CHECK (billable_minute >= 1),
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                billed_at TEXT NOT NULL,
+                FOREIGN KEY (call_id) REFERENCES calls (id) ON DELETE CASCADE,
+                FOREIGN KEY (wallet_id) REFERENCES wallets (id) ON DELETE CASCADE,
+                FOREIGN KEY (wallet_transaction_id) REFERENCES wallet_transactions (id) ON DELETE RESTRICT,
+                UNIQUE (call_id, billable_minute)
+            );
+
             CREATE INDEX IF NOT EXISTS idx_otp_codes_user_id
                 ON otp_codes (user_id, id DESC);
 
@@ -125,6 +139,9 @@ def init_db():
             CREATE UNIQUE INDEX IF NOT EXISTS idx_calls_one_active_per_caller
                 ON calls (caller_id)
                 WHERE status = 'active';
+
+            CREATE INDEX IF NOT EXISTS idx_call_charges_call_id
+                ON call_charges (call_id, billable_minute);
             """
         )
         conn.execute(
