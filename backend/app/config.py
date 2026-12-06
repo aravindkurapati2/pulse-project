@@ -63,3 +63,4 @@ class Config:
     OTP_MAX_ATTEMPTS = 5
     AUTH_TOKEN_TTL_HOURS = 168
     SEED_CALLER_PHONE = "+910000000001"
+    MAX_TOPUP_PAISE = 10_000_000  # Rs. 1,00,000.00 per mock top-up

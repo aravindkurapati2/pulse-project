@@ -44,7 +44,7 @@ def _get_json_object():
 
 
 def _get_or_create_caller(db, phone):
-    """Fetch existing user by phone or insert a new caller row."""
+    """Fetch existing user by phone or insert a new caller and wallet row."""
     user = db.execute(
         "SELECT id, phone, role FROM users WHERE phone = ? LIMIT 1;",
         (phone,),
@@ -56,10 +56,15 @@ def _get_or_create_caller(db, phone):
         "INSERT OR IGNORE INTO users (phone, role) VALUES (?, 'caller');",
         (phone,),
     )
-    return db.execute(
+    user = db.execute(
         "SELECT id, phone, role FROM users WHERE phone = ? LIMIT 1;",
         (phone,),
     ).fetchone()
+    db.execute(
+        "INSERT OR IGNORE INTO wallets (user_id, balance_paise) VALUES (?, 0);",
+        (user["id"],),
+    )
+    return user
 
 
 @auth_bp.post("/otp/request")

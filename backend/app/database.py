@@ -69,15 +69,44 @@ def init_db():
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS wallets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL UNIQUE,
+                balance_paise INTEGER NOT NULL DEFAULT 0 CHECK (balance_paise >= 0),
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS wallet_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wallet_id INTEGER NOT NULL,
+                transaction_type TEXT NOT NULL CHECK (transaction_type IN ('credit', 'debit')),
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                description TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (wallet_id) REFERENCES wallets (id) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_otp_codes_user_id
                 ON otp_codes (user_id, id DESC);
 
             CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id
                 ON auth_sessions (user_id);
+
+            CREATE INDEX IF NOT EXISTS idx_wallet_transactions_wallet_id_created
+                ON wallet_transactions (wallet_id, created_at DESC, id DESC);
             """
         )
         conn.execute(
             "INSERT OR IGNORE INTO users (phone, role) VALUES (?, 'caller');",
+            (seed_phone,),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO wallets (user_id, balance_paise)
+            SELECT id, 0 FROM users WHERE phone = ?;
+            """,
             (seed_phone,),
         )
         conn.commit()
